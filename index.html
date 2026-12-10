@@ -31,7 +31,7 @@ button,input,textarea{font:inherit;color:inherit}
 .brand span{color:var(--muted);font-weight:500}
 .saved{font-size:13px;color:var(--muted);white-space:nowrap}
 .steps{display:flex;gap:4px;padding:0 0 10px;overflow-x:auto}
-.step{flex:1 0 auto;min-width:64px;border:0;background:none;padding:6px 4px 0;cursor:pointer;text-align:left;border-top:3px solid var(--line);font-size:13px;color:var(--muted)}
+.step{flex:1 1 0;min-width:0;border:0;background:none;padding:6px 4px 0;cursor:pointer;text-align:left;border-top:3px solid var(--line);font-size:13px;color:var(--muted)}
 .step b{display:block;font-weight:600}
 .step small{font-size:12px;font-variant-numeric:tabular-nums}
 .step[aria-current="step"]{border-top-color:var(--accent);color:var(--ink)}
@@ -145,6 +145,7 @@ textarea{min-height:88px;resize:vertical;line-height:1.55}
 .gate{display:flex;flex-wrap:wrap;gap:12px;align-items:end;max-width:420px}
 .gate .who-msg{flex-basis:100%}
 #dash{display:grid;gap:14px}
+#admin>*,#dash>*,#view>*{min-width:0}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
 .tile .k{font-size:13px;color:var(--muted)}
@@ -154,11 +155,14 @@ textarea{min-height:88px;resize:vertical;line-height:1.55}
 table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 .tbl th{font-size:13px;font-weight:600;color:var(--muted)}
-.tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tbl td.num,.tbl th.num{display:table-cell;text-align:right;font-variant-numeric:tabular-nums}
 .tbl td.wrap{white-space:normal;min-width:200px}
 .bar{display:inline-block;vertical-align:middle;width:120px;height:8px;border-radius:4px;background:var(--bg);margin-right:8px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
 .card h2{font-size:17px;font-weight:700;margin-bottom:10px}
+.dash-bar{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.dash-bar span{font-size:13px;color:var(--muted)}
+.dash-bar .btn{padding:7px 14px;font-size:14px}
 .sample{margin:0;padding:10px 14px;border-radius:8px;background:var(--warn-soft);color:var(--warn);font-size:14px;font-weight:500}
 .detail{display:grid;gap:2px}
 .detail h3{font-size:15px;font-weight:700;margin:16px 0 4px}
@@ -504,7 +508,7 @@ $('next').addEventListener('click',function(){
 });
 
 /* 설문 요약 (담당자용) */
-var TOTAL=6,unlocked=false,records=[],pass='';
+var TOTAL=6,unlocked=false,records=[],pass='',loadedAt=null;
 function lines(parts,suffix,src,out){
   parts.forEach(function(p){
     if(p.t==='row'){lines(p.parts,suffix,src,out);return}
@@ -545,6 +549,14 @@ function renderDetail(rec,box){
 function renderDash(){
   var dash=$('dash');dash.textContent='';
   var recs=records;
+  var bar=el('div','dash-bar'),stamp=el('span',null,'불러온 시각 '+when(loadedAt)),rb=el('button','btn','새로 고침');
+  rb.type='button';
+  rb.addEventListener('click',function(){
+    rb.disabled=true;stamp.textContent='불러오는 중입니다.';
+    fetchRecords(pass).then(function(){renderDash()})
+    .catch(function(){rb.disabled=false;stamp.textContent='응답을 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.'});
+  });
+  bar.appendChild(stamp);bar.appendChild(rb);dash.appendChild(bar);
   if(!recs.length){
     var empty=el('div','card');
     empty.appendChild(el('h2',null,'아직 제출된 응답이 없습니다'));
@@ -611,17 +623,20 @@ function openAdmin(fromHash){
 }
 $('open-summary').addEventListener('click',function(){openAdmin()});
 $('admin-back').addEventListener('click',function(){show(0)});
-function loadRecords(pw){
-  var msg=$('pw-msg');
-  if(!API_URL){msg.textContent='응답 저장소가 아직 연결되지 않았습니다.';msg.hidden=false;return}
-  msg.textContent='불러오는 중입니다.';msg.hidden=false;
-  fetch(API_URL,{method:'POST',body:JSON.stringify({action:'list',password:pw})})
+function fetchRecords(pw){
+  return fetch(API_URL,{method:'POST',body:JSON.stringify({action:'list',password:pw})})
   .then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})
   .then(function(d){
     if(!d.ok){var e=new Error(d.error);e.pw=d.error==='password';throw e}
     records=(d.responses||[]).map(function(x){return {at:x.submittedAt,answers:x.answers||{}}});
-    pass=pw;unlocked=true;$('pw').value='';msg.hidden=true;openAdmin(true);
-  })
+    loadedAt=new Date().toISOString();
+  });
+}
+function loadRecords(pw){
+  var msg=$('pw-msg');
+  if(!API_URL){msg.textContent='응답 저장소가 아직 연결되지 않았습니다.';msg.hidden=false;return}
+  msg.textContent='불러오는 중입니다.';msg.hidden=false;
+  fetchRecords(pw).then(function(){pass=pw;unlocked=true;$('pw').value='';msg.hidden=true;openAdmin(true)})
   .catch(function(e){msg.textContent=e.pw?'비밀번호가 맞지 않습니다.':'응답을 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.';msg.hidden=false;if(e.pw)$('pw').select()});
 }
 $('gate').addEventListener('submit',function(e){e.preventDefault();loadRecords($('pw').value)});
